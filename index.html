@@ -47,6 +47,11 @@
   .meter { width: min(260px, 70vw); height: 12px; border-radius: 6px; background: var(--track); overflow: hidden; }
   .meter > div { height: 100%; width: 0; background: var(--strawberry); transition: width 0.2s; }
   @media (prefers-reduced-motion: reduce) { .meter > div { transition: none; } }
+  #get-play {
+    margin-top: 8px; padding: 10px 18px; border: 2px solid var(--cocoa); border-radius: 14px;
+    color: var(--cocoa); font-size: 17px; font-weight: 700; text-decoration: none;
+  }
+  #get-play:hover, #get-play:focus-visible { background: #fff; }
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap">
 
@@ -55,148 +60,9 @@
   <h1>Dough-Go-Round</h1>
   <div class="meter" aria-hidden="true"><div id="bar"></div></div>
   <p id="note">Loading the shop (about 10 MB)</p>
+  <a id="get-play" href="https://play.google.com/store/apps/details?id=com.doughgoround.game" target="_blank" rel="noopener">On Android? Get it on Google Play</a>
 </div>
 
-<style>
-  /* The password screen of the locked public version, in the loading
-     screen's look. */
-  #lock {
-    position: fixed;
-    inset: 0;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 0 max(16px, env(safe-area-inset-left, 0px));
-    background: var(--counter);
-    text-align: center;
-  }
-  #lock[hidden] { display: none; }
-  #lock h1 { margin: 0; font-size: 32px; font-weight: 700; }
-  #lock p { margin: 0; font-size: 16px; color: var(--cocoa-soft); max-width: 32ch; }
-  #lock form { display: flex; flex-direction: column; gap: 12px; width: min(300px, 100%); }
-  #lock input[type=password] {
-    font: inherit; font-size: 18px; padding: 12px 14px;
-    border: 2px solid var(--track); border-radius: 14px; background: #fff; color: var(--cocoa);
-  }
-  #lock input[type=password]:focus { outline: none; border-color: var(--strawberry); }
-  #lock label { font-size: 15px; color: var(--cocoa-soft); display: flex; gap: 8px; align-items: center; justify-content: center; }
-  #lock button {
-    font: inherit; font-size: 18px; font-weight: 700; padding: 12px; border: 0; border-radius: 14px;
-    background: var(--strawberry); color: #fff; cursor: pointer;
-  }
-  #lock button:disabled { opacity: 0.6; cursor: default; }
-  #lock-error { color: var(--strawberry) !important; min-height: 1.3em; }
-</style>
-<div id="lock" hidden>
-  <h1>Dough-Go-Round</h1>
-  <p>This game is still being tested. Enter the password to play.</p>
-  <form id="lock-form" autocomplete="off">
-    <input id="lock-password" type="password" placeholder="Password" aria-label="Password" required>
-    <label><input id="lock-remember" type="checkbox" checked> Remember on this device</label>
-    <button id="lock-button" type="submit">Play</button>
-  </form>
-  <p id="lock-error" role="alert"></p>
-</div>
-<script>
-  // The game data (game.enc) is encrypted with a key made from the password
-  // (tools/encrypt_game.py). The password opens it here, in the browser; the
-  // page then starts the game with the opened data. "Remember" keeps the key
-  // (not the password) on this device, so the lock is skipped next time.
-  window.GAME_LOCKED = true;
-  (function () {
-    const ROUNDS = 600000;
-    const KEPT = 'dough-go-round-key';
-    const lock = document.getElementById('lock');
-    const status = document.getElementById('status');
-    const form = document.getElementById('lock-form');
-    const input = document.getElementById('lock-password');
-    const remember = document.getElementById('lock-remember');
-    const button = document.getElementById('lock-button');
-    const error = document.getElementById('lock-error');
-    const sealed = fetch('game.enc').then(function (r) {
-      if (!r.ok) throw new Error('the game data is missing');
-      return r.arrayBuffer();
-    });
-
-    function parts(buffer) {
-      const bytes = new Uint8Array(buffer);
-      return { salt: bytes.slice(4, 20), nonce: bytes.slice(20, 32), data: bytes.slice(32) };
-    }
-
-    async function keyFrom(password, salt) {
-      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: ROUNDS, hash: 'SHA-256' },
-        base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
-    }
-
-    async function open(key) {
-      const p = parts(await sealed);
-      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: p.nonce }, key, p.data);
-    }
-
-    function start(data) {
-      window.unlockedPck = data;
-      lock.hidden = true;
-      status.hidden = false;
-      if (window.startGame) window.startGame();
-    }
-
-    async function keep(key) {
-      try {
-        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
-        localStorage.setItem(KEPT, btoa(String.fromCharCode.apply(null, raw)));
-      } catch (e) { /* not kept: asked again next time */ }
-    }
-
-    async function tryKept() {
-      let kept = null;
-      try { kept = localStorage.getItem(KEPT); } catch (e) {}
-      if (!kept) return false;
-      try {
-        const raw = Uint8Array.from(atob(kept), function (c) { return c.charCodeAt(0); });
-        const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-        start(await open(key));
-        return true;
-      } catch (e) {
-        try { localStorage.removeItem(KEPT); } catch (e2) {}
-        return false;
-      }
-    }
-
-    form.addEventListener('submit', async function (event) {
-      event.preventDefault();
-      button.disabled = true;
-      error.textContent = '';
-      button.textContent = 'Opening…';
-      try {
-        const p = parts(await sealed);
-        const key = await keyFrom(input.value, p.salt);
-        const data = await open(key);
-        if (remember.checked) await keep(key);
-        start(data);
-      } catch (e) {
-        error.textContent = e && e.name === 'OperationError' ? "That password isn't right." : 'The game could not open: ' + (e && e.message ? e.message : e);
-        button.disabled = false;
-        button.textContent = 'Play';
-        input.select();
-      }
-    });
-
-    status.hidden = true;
-    if (!window.crypto || !crypto.subtle) {
-      lock.hidden = false;
-      error.textContent = 'This browser cannot open the game. Try a current Chrome, Safari, Firefox or Edge.';
-      button.disabled = true;
-    } else {
-      tryKept().then(function (opened) {
-        if (!opened) { lock.hidden = false; input.focus(); }
-      });
-    }
-  })();
-</script>
 <script>
   // The page host serves only some file types and limits file size, so the
   // engine is stored gzipped as engine-gz.wasm and the game data as
@@ -226,7 +92,7 @@
 </script>
 <script src="index.js"></script>
 <script>
-  const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5794304,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+  const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5799948,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
   const status = document.getElementById('status');
   const bar = document.getElementById('bar');
   const note = document.getElementById('note');

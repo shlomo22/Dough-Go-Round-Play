@@ -1,9 +1,9 @@
 # Dough-Go-Round
 
-A donut-sorting puzzle game, in testing. Play it at
-https://shlomo22.github.io/Dough-Go-Round-Play/ (password needed).
+A donut-sorting puzzle game. Play it in the browser at
+https://shlomo22.github.io/Dough-Go-Round-Play/, or get it for Android from
+Google Play: https://play.google.com/store/apps/details?id=com.doughgoround.game
 
-This repository holds only the built web game, served by GitHub Pages. The
-game data is encrypted; the page asks for the password before it starts.
+This repository holds only the built web game, served by GitHub Pages.
 
 © 2026. All rights reserved.
